@@ -1,0 +1,120 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable-x86_64-pc-windows-gnu
+
+      - name: Build Windows (reguler, portable, installer)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $sc = Join-Path (rustc --print sysroot) "lib\rustlib\x86_64-pc-windows-gnu\bin\self-contained"
+          if (Test-Path $sc) { $env:PATH = "$sc;$env:PATH" }
+
+          $ver = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+
+          cargo build --release --locked
+          Copy-Item target\release\mclight.exe dist\mclight-windows-x64.exe
+
+          cargo build --release --locked --features portable
+          Copy-Item target\release\mclight.exe dist\mclight-windows-x64-portable.exe
+
+          choco install innosetup -y --no-progress
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DMyAppVersion=$ver" installer\mclight.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC gagal ($LASTEXITCODE)" }
+          Get-ChildItem dist | Select-Object Name, Length
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            dist/mclight-windows-x64.exe
+            dist/mclight-windows-x64-portable.exe
+            dist/McLight-Setup-*.exe
+
+  linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libx11-dev libxcursor-dev libxrandr-dev libxi-dev \
+            libgl1-mesa-dev libegl1-mesa-dev \
+            libwayland-dev libxkbcommon-dev \
+            pkg-config libssl-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build Linux x64
+        run: |
+          cargo build --release --locked
+          mkdir -p dist
+          cp target/release/mclight dist/mclight-linux-x64
+          chmod +x dist/mclight-linux-x64
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: dist/mclight-linux-x64
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Build macOS universal (arm64 + x86_64)
+        run: |
+          cargo build --release --locked --target aarch64-apple-darwin
+          cargo build --release --locked --target x86_64-apple-darwin
+          mkdir -p dist
+          lipo -create \
+            target/aarch64-apple-darwin/release/mclight \
+            target/x86_64-apple-darwin/release/mclight \
+            -output dist/mclight-macos-universal
+          chmod +x dist/mclight-macos-universal
+          file dist/mclight-macos-universal
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: dist/mclight-macos-universal
+
+  release:
+    needs: [windows, linux, macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: List release assets
+        run: ls -la dist
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
