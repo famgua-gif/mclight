@@ -1,0 +1,32 @@
+[package]
+name = "mclight"
+version = "0.2.0"
+edition = "2021"
+description = "Launcher Minecraft Java Edition ringan"
+
+[features]
+default = []
+# Build portable: data (config, game, runtime) disimpan di folder `data` sebelah exe.
+portable = []
+
+[dependencies]
+eframe = { version = "0.31", default-features = false, features = ["glow", "default_fonts"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ureq = { version = "2.12", default-features = false, features = ["native-tls", "json"] }
+zip = { version = "0.6", default-features = false, features = ["deflate"] }
+sha1 = "0.10"
+md5 = "0.7"
+dirs = "5"
+regex-lite = "0.1"
+
+# Backend jendela di Linux (glow/glutin); di Windows & macOS tidak berpengaruh.
+[target.'cfg(target_os = "linux")'.dependencies]
+eframe = { version = "0.31", default-features = false, features = ["glow", "default_fonts", "x11", "wayland"] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
