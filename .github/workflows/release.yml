@@ -19,20 +19,30 @@ jobs:
         with:
           toolchain: stable-x86_64-pc-windows-gnu
 
+      # Toolchain windows-gnu di runner tidak membawa CRT/lib MinGW; sediakan GCC dari MSYS2.
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: false
+          install: mingw-w64-x86_64-gcc
+
       - name: Build Windows (reguler, portable, installer)
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $sc = Join-Path (rustc --print sysroot) "lib\rustlib\x86_64-pc-windows-gnu\bin\self-contained"
-          if (Test-Path $sc) { $env:PATH = "$sc;$env:PATH" }
+          $env:PATH = "C:\msys64\mingw64\bin;$env:PATH"
+          $env:CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER = "gcc"
+          gcc --version | Select-Object -First 1
 
           $ver = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
           New-Item -ItemType Directory -Force -Path dist | Out-Null
 
           cargo build --release --locked
+          if ($LASTEXITCODE -ne 0) { throw "cargo build reguler gagal ($LASTEXITCODE)" }
           Copy-Item target\release\mclight.exe dist\mclight-windows-x64.exe
 
           cargo build --release --locked --features portable
+          if ($LASTEXITCODE -ne 0) { throw "cargo build portable gagal ($LASTEXITCODE)" }
           Copy-Item target\release\mclight.exe dist\mclight-windows-x64-portable.exe
 
           choco install innosetup -y --no-progress
